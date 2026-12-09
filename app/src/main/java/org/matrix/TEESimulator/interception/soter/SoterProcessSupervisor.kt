@@ -21,7 +21,7 @@ import org.matrix.TEESimulator.logging.SystemLogger
  * `exitProcess` on failure. soterserver inverts both — it is Intent-bound (NOT in
  * `ServiceManager`) and may die and respawn. This supervisor therefore *binds* the SOTER
  * service, which both triggers its on-demand start AND yields the `ISoterService` binder
- * (the target the native MITM registry keys on); injects `libfateh7.so` on every
+ * (the target the native MITM registry keys on); injects `libTEESimulator.so` on every
  * (re)start; confirms the landing with the `0xdeadbeef` backdoor handshake; then registers
  * the forge. It re-binds — re-poking, re-injecting, re-registering — whenever the process
  * dies, never exiting.
@@ -42,7 +42,7 @@ object SoterProcessSupervisor {
 
     /** Reuses the daemon's native injector + `entry`, PID-resolved by the target package. */
     private const val INJECTION_COMMAND =
-        "exec ./inject `pidof $SOTER_PACKAGE` libfateh7.so entry"
+        "exec ./inject `pidof $SOTER_PACKAGE` libTEESimulator.so entry"
 
     private const val REBIND_DELAY_MS = 1000L
     private const val REBIND_MAX_MS = 30_000L
@@ -130,7 +130,7 @@ object SoterProcessSupervisor {
     private fun mount(soterBinder: IBinder) {
         var backdoor = BinderInterceptor.getBackdoor(soterBinder)
         if (backdoor == null) {
-            SystemLogger.debug("SOTER backdoor absent; injecting libfateh7.so")
+            SystemLogger.debug("SOTER backdoor absent; injecting libTEESimulator.so")
             if (!injectLibrary()) {
                 SystemLogger.debug("SOTER injection failed; scheduling re-bind")
                 scheduleRetry()

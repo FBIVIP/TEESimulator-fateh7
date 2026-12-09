@@ -14,7 +14,7 @@ diag_export() {
     _dest=/sdcard/Download/teesim-logs-$_ts
     mkdir -p "$_dest"
     cp -f "$DIAG_DIR"/teesim-uid-* "$_dest"/ 2>/dev/null
-    cp -f /data/misc/the_next_xx/logs/certgen.log* "$_dest"/ 2>/dev/null
+    cp -f /data/adb/tricky_store/logs/certgen.log* "$_dest"/ 2>/dev/null
     logcat -d -s TEESimulator > "$_dest/logcat.txt" 2>/dev/null
     echo "  ✅ Saved to $_dest"
 }

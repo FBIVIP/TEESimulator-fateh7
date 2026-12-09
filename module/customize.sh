@@ -1,7 +1,7 @@
 # shellcheck disable=SC2034
 SKIPUNZIP=1
 MIN_SDK=29
-CONFIG_DIR=/data/misc/the_next_xx
+CONFIG_DIR=/data/adb/tricky_store
 
 # --- Installation Context Check ---
 if [ "$BOOTMODE" != true ]; then
@@ -65,7 +65,7 @@ chmod 755 "$MODPATH/daemon"
 ui_print ""
 
 ui_print "- Extracting $ARCH libraries"
-install_file "lib/$ABI_DIR/libfateh7.so" "$MODPATH"
+install_file "lib/$ABI_DIR/libTEESimulator.so" "$MODPATH"
 install_file "lib/$ABI_DIR/libinject.so" "$MODPATH"
 install_file "lib/$ABI_DIR/libsupervisor.so" "$MODPATH"
 install_file "lib/$ABI_DIR/libcertgen.so" "$MODPATH"

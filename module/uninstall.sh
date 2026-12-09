@@ -1,6 +1,6 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
-CONFIG_DIR=/data/misc/the_next_xx
+CONFIG_DIR=/data/adb/tricky_store
 
 # Kill daemon and supervisor
 for pid in $(pidof TEESimulator) $(pidof supervisor) $(pidof daemon); do

@@ -140,8 +140,8 @@ val refreshUpdateJson by
                 """{
   "version": "$fullVer",
   "versionCode": $capturedCount,
-  "zipUrl": "https://github.com/FBIVIP/integrityfateh7-RS/releases/download/$fullVer/integrityfateh7-$fullVer-Release.zip",
-  "changelog": "https://raw.githubusercontent.com/FBIVIP/integrityfateh7-RS/main/module/changelog.md"
+  "zipUrl": "https://github.com/Enginex0/TEESimulator-RS/releases/download/$fullVer/TEESimulator-RS-$fullVer-Release.zip",
+  "changelog": "https://raw.githubusercontent.com/Enginex0/TEESimulator-RS/main/module/changelog.md"
 }
 """
             )
@@ -156,7 +156,7 @@ androidComponents {
         // --- Define output locations and file names ---
         // Stage all files in a temporary directory inside 'build' before zipping
         val tempModuleDir = project.layout.buildDirectory.dir("module/${variant.name}")
-        val zipFileName = "integrityfateh7-$verName-$gitCommitCount-$capitalized.zip"
+        val zipFileName = "TEESimulator-RS-$verName-$gitCommitCount-$capitalized.zip"
 
         // Task 1: Prepare all module files in the temporary build directory.
         // Using Sync ensures that stale files from previous runs are removed.
@@ -199,7 +199,7 @@ androidComponents {
                     into("lib")
                     include(
                         "**/libinject.so",
-                        "**/libfateh7.so",
+                        "**/libTEESimulator.so",
                         "**/libsupervisor.so",
                         "**/libcertgen.so",
                     )

@@ -6,7 +6,7 @@ import org.matrix.TEESimulator.logging.SystemLogger
 import org.matrix.TEESimulator.util.AndroidDeviceUtils
 
 object BootStateManager {
-    private const val CONFIG_PATH = "/data/misc/the_next_xx"
+    private const val CONFIG_PATH = "/data/adb/tricky_store"
     private const val BOOT_PROPS_MODE_FILE = "boot_props_mode"
 
     private enum class BootPropsMode {

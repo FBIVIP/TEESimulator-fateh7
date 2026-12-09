@@ -52,6 +52,8 @@ object Keystore2Interceptor : AbstractKeystoreInterceptor() {
         InterceptorUtils.getTransactCode(stubBinderClass, "getNumberOfEntries")
     private val GRANT_TRANSACTION = InterceptorUtils.getTransactCode(stubBinderClass, "grant")
     private val UNGRANT_TRANSACTION = InterceptorUtils.getTransactCode(stubBinderClass, "ungrant")
+    private val GET_SECURITY_LEVEL_TRANSACTION =
+        InterceptorUtils.getTransactCode(stubBinderClass, "getSecurityLevel")
 
     private val transactionNames: Map<Int, String> by lazy {
         stubBinderClass.declaredFields
@@ -64,6 +66,10 @@ object Keystore2Interceptor : AbstractKeystoreInterceptor() {
 
     private const val RESPONSE_KEY_NOT_FOUND = 7
     private const val RESPONSE_PERMISSION_DENIED = 6
+
+    // keystore2 ResponseCode.HARDWARE_TYPE_UNAVAILABLE: what a device without a given KeyMint
+    // backend returns from getSecurityLevel(level). Used to present the device as TEE-only.
+    private const val RESPONSE_HARDWARE_TYPE_UNAVAILABLE = 14
     private const val KEY_PERMISSION_GET_INFO = 0x4
     private const val KEY_PERMISSION_UPDATE = 0x80
 
@@ -82,7 +88,7 @@ object Keystore2Interceptor : AbstractKeystoreInterceptor() {
 
     override val serviceName = "android.system.keystore2.IKeystoreService/default"
     override val processName = "keystore2"
-    override val injectionCommand = "exec ./inject `pidof keystore2` libfateh7.so entry"
+    override val injectionCommand = "exec ./inject `pidof keystore2` libTEESimulator.so entry"
 
     override val interceptedCodes: IntArray by lazy {
         listOfNotNull(
@@ -94,6 +100,7 @@ object Keystore2Interceptor : AbstractKeystoreInterceptor() {
                 GET_NUMBER_OF_ENTRIES_TRANSACTION,
                 GRANT_TRANSACTION,
                 UNGRANT_TRANSACTION,
+                GET_SECURITY_LEVEL_TRANSACTION,
             )
             .toIntArray()
     }
@@ -149,22 +156,12 @@ object Keystore2Interceptor : AbstractKeystoreInterceptor() {
             }
             .onFailure { SystemLogger.error("Failed to intercept TEE SecurityLevel.", it) }
 
-        // Attempt to get and intercept the StrongBox security level service.
-        runCatching {
-                service.getSecurityLevel(SecurityLevel.STRONGBOX)?.let { strongbox ->
-                    SystemLogger.info("Found StrongBox SecurityLevel. Registering interceptor...")
-                    val interceptor =
-                        KeyMintSecurityLevelInterceptor(strongbox, SecurityLevel.STRONGBOX)
-                    register(
-                        backdoor,
-                        strongbox.asBinder(),
-                        interceptor,
-                        KeyMintSecurityLevelInterceptor.INTERCEPTED_CODES,
-                    )
-                    interceptor.loadPersistedKeys()
-                }
-            }
-            .onFailure { SystemLogger.error("Failed to intercept StrongBox SecurityLevel.", it) }
+        // StrongBox is intentionally NOT emulated. With a TEE keybox, a simulated StrongBox key
+        // attests at TEE level with a TEE-subject chain (no StrongBox intermediate) while the key
+        // still reports the StrongBox tier — the inconsistency attestation checkers flag. Instead,
+        // getSecurityLevel(STRONGBOX) is answered with HARDWARE_TYPE_UNAVAILABLE in onPreTransact,
+        // so the device presents a single TEE security level (sufficient for Play Integrity STRONG).
+        SystemLogger.info("StrongBox emulation disabled; presenting TEE-only (hidden via getSecurityLevel).")
     }
 
     override fun onPreTransact(
@@ -176,6 +173,26 @@ object Keystore2Interceptor : AbstractKeystoreInterceptor() {
         callingPid: Int,
         data: Parcel,
     ): TransactionResult {
+        if (code == GET_SECURITY_LEVEL_TRANSACTION) {
+            // Hide StrongBox: answer getSecurityLevel(STRONGBOX) the way a device without StrongBox
+            // does, so clients never obtain a StrongBox KeyMint and the attestation stays a single,
+            // consistent TEE tier. (A simulated StrongBox over a TEE keybox produces a StrongBox-tier
+            // key with a TEE-subject chain and no StrongBox intermediate — the inconsistency a
+            // checker flags.) TEE is sufficient for Play Integrity STRONG.
+            return runCatching {
+                    data.enforceInterface(IKeystoreService.DESCRIPTOR)
+                    val requestedLevel = data.readInt()
+                    if (requestedLevel == SecurityLevel.STRONGBOX) {
+                        logTransaction(txId, "getSecurityLevel(STRONGBOX)->unavailable", callingUid, callingPid)
+                        InterceptorUtils.createServiceSpecificErrorReply(
+                            RESPONSE_HARDWARE_TYPE_UNAVAILABLE
+                        )
+                    } else {
+                        TransactionResult.Continue
+                    }
+                }
+                .getOrElse { TransactionResult.Continue }
+        }
         if (code == GET_NUMBER_OF_ENTRIES_TRANSACTION) {
             logTransaction(txId, transactionNames[code]!!, callingUid, callingPid, true)
             return if (ConfigurationManager.shouldSkipUid(callingUid))

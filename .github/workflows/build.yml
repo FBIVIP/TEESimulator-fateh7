@@ -23,6 +23,14 @@ jobs:
           submodules: "recursive"
           fetch-depth: 0
 
+      - name: Ensure LSPlt submodule is populated
+        run: |
+          if [ ! -f app/src/main/cpp/external/LSPlt/CMakeLists.txt ]; then
+            echo "LSPlt missing; cloning"
+            rm -rf app/src/main/cpp/external/LSPlt
+            git clone --depth 1 https://github.com/JingMatrix/LSPlt app/src/main/cpp/external/LSPlt
+          fi
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -81,14 +89,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TEESimulator-RS-release-zip
-          path: out/*-Release.zip
+          path: out/TEESimulator-RS-*-Release.zip
           retention-days: 30
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
         with:
           name: TEESimulator-RS-debug-zip
-          path: out/*-Debug.zip
+          path: out/TEESimulator-RS-*-Debug.zip
           retention-days: 7
           compression-level: 0
 

@@ -60,7 +60,7 @@ data class CertGenConfig(
 
 object NativeCertGen {
 
-    private const val LOG_DIR = "/data/misc/the_next_xx/logs"
+    private const val LOG_DIR = "/data/adb/tricky_store/logs"
 
     @Volatile
     var isAvailable: Boolean = false

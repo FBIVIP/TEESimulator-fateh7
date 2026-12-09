@@ -61,7 +61,7 @@ object App {
             Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME)
             Security.addProvider(BouncyCastleProvider())
 
-            NativeCertGen.initialize("/data/adb/modules/integrityfateh7/libcertgen.so")
+            NativeCertGen.initialize("/data/adb/modules/tricky_store/libcertgen.so")
 
             // Mount the SOTER forge on the on-demand soterserver process. The supervisor
             // binds and (re)injects on its own thread, returning at once so it never blocks the loop.

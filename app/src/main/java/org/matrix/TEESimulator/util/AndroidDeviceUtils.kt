@@ -208,7 +208,7 @@ object AndroidDeviceUtils {
     private fun generateRandomBytes(size: Int): ByteArray =
         ByteArray(size).also { ThreadLocalRandom.current().nextBytes(it) }
 
-    private val PERSIST_DIR = File("/data/misc/the_next_xx")
+    private val PERSIST_DIR = File("/data/adb/tricky_store")
 
     private fun fileForProperty(propertyName: String): File =
         when (propertyName) {

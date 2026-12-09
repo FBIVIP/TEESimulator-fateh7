@@ -29,7 +29,7 @@ object ConfigurationManager {
     }
 
     // --- Configuration Paths ---
-    const val CONFIG_PATH = "/data/misc/the_next_xx"
+    const val CONFIG_PATH = "/data/adb/tricky_store"
     private const val TARGET_PACKAGES_FILE = "target.txt"
     private const val PATCH_LEVEL_FILE = "security_patch.txt"
     private const val DEFAULT_KEYBOX_FILE = "keybox.xml"
