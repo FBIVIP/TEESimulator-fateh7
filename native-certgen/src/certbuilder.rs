@@ -1,6 +1,7 @@
 use crate::error::{CertGenError, Result};
 use crate::keybox::ParsedKeybox;
-use crate::types::{Algorithm, CertGenParams, GeneratedKeyPair};
+use crate::keygen::generate_key_pair;
+use crate::types::{Algorithm, CertGenParams, EcCurve, GeneratedKeyPair};
 
 use time::OffsetDateTime;
 
@@ -13,6 +14,10 @@ const OID_SHA256_WITH_RSA: &[u64] = &[1, 2, 840, 113549, 1, 1, 11];
 
 // Extension OIDs
 const OID_KEY_USAGE: &[u64] = &[2, 5, 29, 15];
+const OID_BASIC_CONSTRAINTS: &[u64] = &[2, 5, 29, 19];
+
+// android.hardware.security.keymint.SecurityLevel.STRONGBOX
+const SECURITY_LEVEL_STRONGBOX: i32 = 2;
 
 // AOSP ta/src/keys.rs:451-478: no challenge = self-signed leaf, chain depth 1
 pub fn build_self_signed_cert(
@@ -80,6 +85,10 @@ pub fn build_certificate_chain(
     keybox: &ParsedKeybox,
     params: &CertGenParams,
 ) -> Result<Vec<Vec<u8>>> {
+    if params.security_level == SECURITY_LEVEL_STRONGBOX {
+        return build_strongbox_chain(key_pair, attestation_ext_der, keybox, params);
+    }
+
     let leaf_der = build_leaf_cert(key_pair, attestation_ext_der, keybox, params)?;
 
     let mut chain = Vec::with_capacity(1 + keybox.cert_chain_ders.len());
@@ -91,14 +100,117 @@ pub fn build_certificate_chain(
     Ok(chain)
 }
 
+// A TEE keybox's own intermediates carry TEE subjects, so a StrongBox key generated straight off it
+// produces a StrongBox-tier key whose chain has no StrongBox-labelled intermediate — the mismatch an
+// attestation checker flags. To present a consistent StrongBox chain we synthesise one: an
+// intermediate CA, signed by the keybox leaf key, whose subject names StrongBox, with the attestation
+// leaf issued under it. The chain still roots through the keybox exactly like the TEE chain, but now
+// carries a StrongBox intermediate.
+fn build_strongbox_chain(
+    key_pair: &GeneratedKeyPair,
+    attestation_ext_der: Option<&[u8]>,
+    keybox: &ParsedKeybox,
+    params: &CertGenParams,
+) -> Result<Vec<Vec<u8>>> {
+    // Ephemeral EC P-256 key for the synthetic StrongBox attestation-key intermediate.
+    let int_key = generate_key_pair(Algorithm::Ec, 256, Some(EcCurve::P256), 0)?;
+    let int_subject_dn = encode_simple_cn_dn("Android Keystore Key StrongBox");
+
+    let intermediate_der = build_strongbox_intermediate(&int_key, &int_subject_dn, keybox, params)?;
+
+    // Leaf is issued by, and signed with, the synthetic intermediate (EC P-256).
+    let leaf_der = build_leaf_cert_inner(
+        key_pair,
+        attestation_ext_der,
+        params,
+        &int_key.private_key_pkcs8,
+        Algorithm::Ec,
+        &int_subject_dn,
+        keybox.leaf_not_after,
+    )?;
+
+    let mut chain = Vec::with_capacity(2 + keybox.cert_chain_ders.len());
+    chain.push(leaf_der);
+    chain.push(intermediate_der);
+    for cert_der in &keybox.cert_chain_ders {
+        chain.push(cert_der.clone());
+    }
+
+    Ok(chain)
+}
+
+fn build_strongbox_intermediate(
+    int_key: &GeneratedKeyPair,
+    int_subject_dn: &[u8],
+    keybox: &ParsedKeybox,
+    params: &CertGenParams,
+) -> Result<Vec<u8>> {
+    let spki_der = extract_spki_from_pkcs8(&int_key.private_key_pkcs8)?;
+    // Signed by the keybox leaf key, so the signature algorithm follows the keybox key.
+    let sig_alg_der = signature_algorithm_for_signing_key(&keybox.signing_key_der, params.algorithm)?;
+
+    let serial_der = encode_der_integer(&[2]);
+    let version_der = encode_der_explicit_tag(0, &encode_der_integer(&[2]));
+
+    let not_before = timestamp_to_datetime(params.cert_not_before)?;
+    let not_after = OffsetDateTime::from_unix_timestamp(keybox.leaf_not_after)
+        .unwrap_or_else(|_| OffsetDateTime::now_utc() + time::Duration::days(365));
+    let validity_der = encode_validity(&not_before, &not_after);
+
+    // CA intermediate: basicConstraints cA=TRUE (critical) + keyUsage keyCertSign (critical).
+    let bc_value = encode_der_sequence(&[&encode_der_boolean(true)]);
+    let bc_ext = build_extension(&encode_der_oid(OID_BASIC_CONSTRAINTS), true, &bc_value);
+    let ku_ext = build_key_usage_extension(0x04); // keyCertSign
+    let extensions_der = encode_der_sequence_of(&[bc_ext, ku_ext]);
+    let extensions_tagged = encode_der_explicit_tag(3, &extensions_der);
+
+    let tbs_der = encode_der_sequence(&[
+        &version_der,
+        &serial_der,
+        &sig_alg_der,
+        &keybox.issuer_dn_der, // issued by the keybox leaf
+        &validity_der,
+        int_subject_dn,
+        &spki_der,
+        &extensions_tagged,
+    ]);
+
+    let signature_bytes = sign_tbs(&tbs_der, &keybox.signing_key_der, params.algorithm)?;
+    let signature_bit_string = encode_der_bit_string(&signature_bytes);
+
+    Ok(encode_der_sequence(&[&tbs_der, &sig_alg_der, &signature_bit_string]))
+}
+
 fn build_leaf_cert(
     key_pair: &GeneratedKeyPair,
     attestation_ext_der: Option<&[u8]>,
     keybox: &ParsedKeybox,
     params: &CertGenParams,
 ) -> Result<Vec<u8>> {
+    build_leaf_cert_inner(
+        key_pair,
+        attestation_ext_der,
+        params,
+        &keybox.signing_key_der,
+        params.algorithm,
+        &keybox.issuer_dn_der,
+        keybox.leaf_not_after,
+    )
+}
+
+// Build the attestation leaf, signed by an arbitrary issuer key (keybox leaf for TEE, synthetic
+// StrongBox intermediate for StrongBox). `signing_algorithm` is the algorithm of `signing_key_der`.
+fn build_leaf_cert_inner(
+    key_pair: &GeneratedKeyPair,
+    attestation_ext_der: Option<&[u8]>,
+    params: &CertGenParams,
+    signing_key_der: &[u8],
+    signing_algorithm: Algorithm,
+    issuer_dn_der: &[u8],
+    not_after_fallback_ts: i64,
+) -> Result<Vec<u8>> {
     let spki_der = extract_spki_from_pkcs8(&key_pair.private_key_pkcs8)?;
-    let sig_alg_der = signature_algorithm_for_signing_key(&keybox.signing_key_der, params.algorithm)?;
+    let sig_alg_der = signature_algorithm_for_signing_key(signing_key_der, signing_algorithm)?;
 
     // Serial number
     let serial_bytes = if let Some(ref serial) = params.cert_serial {
@@ -117,7 +229,7 @@ fn build_leaf_cert(
     // Validity
     let not_before = timestamp_to_datetime(params.cert_not_before)?;
     let not_after = if params.cert_not_after == -1 {
-        OffsetDateTime::from_unix_timestamp(keybox.leaf_not_after)
+        OffsetDateTime::from_unix_timestamp(not_after_fallback_ts)
             .unwrap_or_else(|_| OffsetDateTime::now_utc() + time::Duration::days(365))
     } else {
         timestamp_to_datetime(params.cert_not_after)?
@@ -135,7 +247,7 @@ fn build_leaf_cert(
         &version_der,
         &serial_der,
         &sig_alg_der,
-        &keybox.issuer_dn_der, // RAW bytes — no re-encoding
+        issuer_dn_der, // RAW bytes — no re-encoding
         &validity_der,
         &subject_dn_der,
         &spki_der,
@@ -143,7 +255,7 @@ fn build_leaf_cert(
     ]);
 
     // Sign the TBS
-    let signature_bytes = sign_tbs(&tbs_der, &keybox.signing_key_der, params.algorithm)?;
+    let signature_bytes = sign_tbs(&tbs_der, signing_key_der, signing_algorithm)?;
     let signature_bit_string = encode_der_bit_string(&signature_bytes);
 
     // Final certificate: SEQUENCE { TBS, sigAlgorithm, signature }
