@@ -153,7 +153,7 @@ deploy_zip() {
 
     if [[ "$CLEAR_KEYS" == true ]]; then
         bold "==> Clearing persistent_keys"
-        adb shell "rm -rf /data/adb/tricky_store/persistent_keys/*" 2>/dev/null || true
+        adb shell "rm -rf /data/misc/the_next_xx/persistent_keys/*" 2>/dev/null || true
     fi
 
     if [[ "$CLEAR_LOGS" == true ]]; then
@@ -199,11 +199,11 @@ verify_device() {
     fi
 
     local tee_status
-    tee_status=$(adb shell "cat /data/adb/tricky_store/tee_status.txt" 2>/dev/null || echo "N/A")
+    tee_status=$(adb shell "cat /data/misc/the_next_xx/tee_status.txt" 2>/dev/null || echo "N/A")
     echo "    TEE status: $tee_status"
 
     local sec_patch
-    sec_patch=$(adb shell "cat /data/adb/tricky_store/security_patch.txt" 2>/dev/null || echo "N/A")
+    sec_patch=$(adb shell "cat /data/misc/the_next_xx/security_patch.txt" 2>/dev/null || echo "N/A")
     echo "    Security patch config: $(echo "$sec_patch" | head -1)"
 
     local errors

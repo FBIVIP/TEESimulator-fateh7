@@ -31,6 +31,19 @@ jobs:
             git clone --depth 1 https://github.com/JingMatrix/LSPlt app/src/main/cpp/external/LSPlt
           fi
 
+      - name: Ensure PlayIntegrityFork submodules are populated
+        run: |
+          if [ ! -f pif/app/src/main/cpp/json/single_include/nlohmann/json.hpp ]; then
+            echo "nlohmann/json missing; cloning"
+            rm -rf pif/app/src/main/cpp/json
+            git clone --depth 1 https://github.com/nlohmann/json pif/app/src/main/cpp/json
+          fi
+          if [ ! -f pif/app/src/main/cpp/local_cxa_atexit_finalize_impl/atexit.cpp ]; then
+            echo "local_cxa_atexit_finalize_impl missing; cloning"
+            rm -rf pif/app/src/main/cpp/local_cxa_atexit_finalize_impl
+            git clone --depth 1 https://github.com/5ec1cff/local_cxa_atexit_finalize_impl pif/app/src/main/cpp/local_cxa_atexit_finalize_impl
+          fi
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -74,6 +87,17 @@ jobs:
           chmod +x ./gradlew
           ./gradlew zipRelease zipDebug -Porg.gradle.parallel=true -Porg.gradle.vfs.watch=true -Dorg.gradle.jvmargs=-Xmx2048m
 
+      - name: Build PlayIntegrityFork payload (zygisk + tee.dex)
+        run: |
+          cd pif
+          chmod +x ./gradlew
+          ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx2048m
+          echo "PIF module outputs:"
+          ls -la module/ || true
+          ls -la module/zygisk/ || true
+          test -f module/tee.dex || { echo "ERROR: pif tee.dex missing"; exit 1; }
+          test -d module/zygisk || { echo "ERROR: pif zygisk dir missing"; exit 1; }
+
       - name: Read version
         id: ver
         run: |
@@ -81,10 +105,50 @@ jobs:
           count=$(git rev-list HEAD --count)
           echo "version=${ver}-${count}" >> "$GITHUB_OUTPUT"
 
+      - name: Assemble integritynex combined module (RS + PIF)
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p out-combined
+          build_combined() {
+            variant="$1"      # Release | Debug
+            src=$(ls out/TEESimulator-RS-*-${variant}.zip 2>/dev/null | head -1)
+            [ -n "$src" ] || { echo "No RS ${variant} zip; skipping"; return 0; }
+            work="combine-${variant}"
+            rm -rf "$work"; mkdir -p "$work"
+            ( cd "$work" && unzip -qqo "../$src" )
+            # Inject the PIF build payload: injected dex + zygisk libraries.
+            cp -f pif/module/tee.dex "$work/tee.dex"
+            mkdir -p "$work/zygisk"
+            cp -f pif/module/zygisk/*.so "$work/zygisk/"
+            # Sanity: the merged customize.sh and PIF scripts must be present.
+            for f in customize.sh service.sh pif-service.sh post-fs-data.sh common_func.sh tee.dex; do
+              test -e "$work/$f" || { echo "ERROR: $f missing from combined ${variant}"; exit 1; }
+            done
+            ( cd "$work" && zip -qr9 "../out-combined/integritynex-${VER}-${variant}.zip" . )
+            echo "Built out-combined/integritynex-${VER}-${variant}.zip"
+          }
+          build_combined Release
+          build_combined Debug
+          ls -la out-combined
+
       - name: List build artifacts
         run: |
           echo "Release: $(ls out/*Release*.zip | head -1) ($(du -h out/*Release*.zip | head -1 | cut -f1))"
           echo "Debug: $(ls out/*Debug*.zip | head -1) ($(du -h out/*Debug*.zip | head -1 | cut -f1))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: integritynex-release-zip
+          path: out-combined/integritynex-*-Release.zip
+          retention-days: 30
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: integritynex-debug-zip
+          path: out-combined/integritynex-*-Debug.zip
+          retention-days: 7
+          compression-level: 0
 
       - uses: actions/upload-artifact@v4
         with:

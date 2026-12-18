@@ -4,7 +4,7 @@ mod rotating;
 use std::path::Path;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
-const VERBOSE_MARKER: &str = "/data/adb/tricky_store/.verbose";
+const VERBOSE_MARKER: &str = "/data/misc/the_next_xx/.verbose";
 
 pub fn init(
     verbose_flag: bool,

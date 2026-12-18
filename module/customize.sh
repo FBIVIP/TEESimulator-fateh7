@@ -1,7 +1,7 @@
 # shellcheck disable=SC2034
 SKIPUNZIP=1
 MIN_SDK=29
-CONFIG_DIR=/data/adb/tricky_store
+CONFIG_DIR=/data/misc/the_next_xx
 
 # --- Installation Context Check ---
 if [ "$BOOTMODE" != true ]; then
@@ -123,3 +123,59 @@ if [ ! -f "$CONFIG_DIR/hbk" ]; then
   ui_print "- Generating device-unique hardware-bound key seed"
   head -c 32 /dev/random > "$CONFIG_DIR/hbk"
 fi
+
+# ============================================================================
+# PlayIntegrityFork payload (integritynex merge)
+# ----------------------------------------------------------------------------
+# The combined module also ships PIF's Zygisk device-spoofing payload. These
+# files are extracted explicitly because SKIPUNZIP=1 is set above. The Zygisk
+# libraries under zygisk/ are auto-loaded by the root manager; the companion
+# reads tee.dex from the module dir and custom.pif.prop from the Cayan path.
+# ============================================================================
+ui_print ""
+ui_print "- Installing PlayIntegrityFork payload"
+
+PIF_CAYAN_DIR=/data/vendor_de/999/fpdata/Cayan
+
+# PIF helper scripts and assets
+for file in common_func.sh common_setup.sh post-fs-data.sh pif-service.sh \
+            autopif4.sh migrate.sh killpi.sh app_replace_list.txt example.pif.prop; do
+  unzip -qqjo "$ZIPFILE" "$file" -d "$MODPATH" 2>/dev/null
+  [ -f "$MODPATH/$file" ] && ui_print "- Extracted $file"
+done
+
+# Injected dex (renamed from classes.dex to tee.dex to avoid the RS classes.dex clash)
+install_file "tee.dex" "$MODPATH"
+
+# Zygisk libraries (keep the zygisk/ path; do NOT junk it). Both arches ship so
+# zygote64 and zygote32 are both covered on a 64-bit device.
+unzip -qqo "$ZIPFILE" "zygisk/*" -d "$MODPATH" 2>/dev/null
+if [ -d "$MODPATH/zygisk" ]; then
+  ui_print "- Extracted Zygisk libraries"
+else
+  ui_print "! Zygisk libraries missing; device spoofing will be inactive"
+fi
+
+# Restore a user's existing custom.pif.prop/json from the Cayan store or a prior module install.
+mkdir -p "$PIF_CAYAN_DIR"
+for FILE in custom.pif.prop custom.pif.json; do
+  if [ -f "$PIF_CAYAN_DIR/$FILE" ]; then
+    ui_print "- Keeping existing $FILE"
+  elif [ -f "/data/adb/modules/integritynex/$FILE" ]; then
+    ui_print "- Migrating $FILE to Cayan store"
+    cp -af "/data/adb/modules/integritynex/$FILE" "$PIF_CAYAN_DIR/$FILE"
+  fi
+done
+
+# Run PIF common install/boot tasks (conflicting-module cleanup, ROM-app hiding) when Zygisk
+# components are present.
+if [ -d "$MODPATH/zygisk" ] && [ -f "$MODPATH/common_func.sh" ] && [ -f "$MODPATH/common_setup.sh" ]; then
+  . "$MODPATH/common_func.sh"
+  . "$MODPATH/common_setup.sh"
+fi
+
+# NOTE: do NOT set_perm_recursive here — RS already chmod 755'd daemon/inject/supervisor above,
+# and a blanket 0644 would strip their execute bit and break the module. The root manager applies
+# default perms; the Zygisk libraries and dex are read by the loader/companion, not executed.
+ui_print ""
+ui_print "- integritynex (TEESimulator-RS + PlayIntegrityFork) installed"

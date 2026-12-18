@@ -20,3 +20,11 @@ fi
   setprop persist.logd.size.system ""
   setprop persist.logd.size.main ""
 ) &
+
+# --- PlayIntegrityFork (integritynex merge): run PIF's property-spoofing service ---
+# pif-service.sh sets its own MODPATH from $0, sources common_func.sh, applies the early
+# sensitive-prop resets and backgrounds the post-boot-completed ones. Run it as its own script so
+# $0 resolves to the module dir.
+if [ -f "$MODDIR/pif-service.sh" ]; then
+  sh "$MODDIR/pif-service.sh"
+fi

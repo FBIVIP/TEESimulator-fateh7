@@ -1,6 +1,6 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
-CONFIG_DIR=/data/adb/tricky_store
+CONFIG_DIR=/data/misc/the_next_xx
 
 . "$MODDIR/action_i18n.sh"
 
