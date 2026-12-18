@@ -1,7 +1,9 @@
 package org.matrix.TEESimulator.attestation
 
+import android.hardware.security.keymint.SecurityLevel
 import android.security.keystore.KeyProperties
 import java.nio.charset.StandardCharsets
+import java.security.KeyPair
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.cert.Certificate
@@ -12,6 +14,7 @@ import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.util.Date
 import org.bouncycastle.asn1.*
+import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cert.X509v3CertificateBuilder
@@ -20,6 +23,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.matrix.TEESimulator.config.ConfigurationManager
 import org.matrix.TEESimulator.logging.SystemLogger
+import org.matrix.TEESimulator.pki.CertificateGenerator
 import org.matrix.TEESimulator.pki.KeyBox
 import org.matrix.TEESimulator.pki.KeyBoxManager
 import org.matrix.TEESimulator.util.toHex
@@ -48,6 +52,7 @@ object AttestationPatcher {
         uid: Int,
         notBefore: Date? = null,
         notAfter: Date? = null,
+        securityLevel: Int = SecurityLevel.TRUSTED_ENVIRONMENT,
     ): Array<Certificate> {
         if (originalChain.isNullOrEmpty()) {
             SystemLogger.error("Attempted to patch a null or empty certificate chain for UID $uid.")
@@ -67,20 +72,41 @@ object AttestationPatcher {
                 // certificate.
                 val keybox = getKeyboxForUidAndAlgorithm(uid, originalLeaf.sigAlgName)
 
+                // 2a. For a StrongBox key, synthesise a StrongBox-labelled intermediate CA (signed
+                // by the keybox leaf) and issue the patched leaf under it, so the chain carries a
+                // StrongBox-subject intermediate — the one an attestation checker looks for
+                // (DuckDetector flags its absence) — while still rooting through the keybox exactly
+                // like the TEE chain. Mirrors the forge path's buildStrongBoxChain.
+                val strongBoxIntermediate: kotlin.Pair<Certificate, KeyPair>? =
+                    if (securityLevel == SecurityLevel.STRONGBOX)
+                        CertificateGenerator.buildStrongBoxIntermediate(keybox, notBefore, notAfter)
+                    else null
+
+                // The patched leaf is signed by, and issued under, the StrongBox intermediate when
+                // present; otherwise directly by the keybox leaf.
+                val signingKey = strongBoxIntermediate?.second?.private ?: keybox.keyPair.private
+                val issuer =
+                    strongBoxIntermediate?.let { X509CertificateHolder(it.first.encoded).subject }
+                        ?: X509CertificateHolder(keybox.certificates[0].encoded).subject
+
                 // 3. Create the new, patched leaf certificate.
                 val patchedLeaf =
                     createPatchedLeafCertificate(
                         originalLeafHolder,
                         parsedAttestation,
-                        keybox,
+                        signingKey,
+                        issuer,
                         uid,
                         notBefore,
                         notAfter,
                     )
 
-                // 4. Construct the NEW, VALID chain by prepending the patched leaf to the keybox's
-                // chain.
-                val newChain = listOf(patchedLeaf) + keybox.certificates
+                // 4. Construct the NEW, VALID chain: [patched leaf, (StrongBox intermediate,)
+                // keybox chain…].
+                val newChain =
+                    if (strongBoxIntermediate != null)
+                        listOf(patchedLeaf, strongBoxIntermediate.first) + keybox.certificates
+                    else listOf(patchedLeaf) + keybox.certificates
 
                 SystemLogger.info(
                     "Successfully rebuilt a valid, patched certificate chain for UID $uid."
@@ -101,21 +127,23 @@ object AttestationPatcher {
      *
      * @param originalLeafHolder A Bouncy Castle holder for the original leaf certificate.
      * @param parsedAttestation The parsed components of the original attestation.
-     * @param keybox The KeyBox containing the new issuer certificate and signing key.
+     * @param signingKey The private key that signs the new leaf (keybox leaf, or a synthetic
+     *   StrongBox intermediate for a StrongBox key).
+     * @param newIssuer The subject of the signing certificate, used as the new leaf's issuer.
      * @param uid The UID of the application requesting the certificate.
      * @return A new [Certificate] object.
      */
     private fun createPatchedLeafCertificate(
         originalLeafHolder: X509CertificateHolder,
         parsedAttestation: ParsedAttestation,
-        keybox: KeyBox,
+        signingKey: PrivateKey,
+        newIssuer: X500Name,
         uid: Int,
         notBefore: Date? = null,
         notAfter: Date? = null,
     ): Certificate {
-        // The issuer of our new leaf is the subject of the first certificate in our custom keybox
-        // chain.
-        val newIssuer = X509CertificateHolder(keybox.certificates[0].encoded).subject
+        // The issuer of our new leaf is the subject of the certificate that signs it (the keybox
+        // leaf, or a synthetic StrongBox intermediate for a StrongBox key).
 
         val effectiveNotBefore = notBefore ?: originalLeafHolder.notBefore
         val effectiveNotAfter = notAfter ?: originalLeafHolder.notAfter
@@ -145,14 +173,14 @@ object AttestationPatcher {
             )
         }
 
-        // Sign the new leaf with the keybox key. The signature algorithm must match THAT key, not
-        // the original leaf's: when an RSA leaf is re-rooted under an EC-only keybox, this signs
-        // with ECDSA. The RSA subject public key is untouched and the chain still verifies to the
-        // keybox root.
+        // Sign the new leaf with the signing key (keybox leaf, or StrongBox intermediate). The
+        // signature algorithm must match THAT key, not the original leaf's: when an RSA leaf is
+        // re-rooted under an EC-only keybox, this signs with ECDSA. The RSA subject public key is
+        // untouched and the chain still verifies to the keybox root.
         val signer =
-            JcaContentSignerBuilder(signatureAlgorithmFor(keybox.keyPair.private))
+            JcaContentSignerBuilder(signatureAlgorithmFor(signingKey))
                 .setProvider(BouncyCastleProvider.PROVIDER_NAME)
-                .build(keybox.keyPair.private)
+                .build(signingKey)
         val newCertificate = JcaX509CertificateConverter().getCertificate(builder.build(signer))
 
         // Log the signature of the newly created certificate to observe its non-deterministic

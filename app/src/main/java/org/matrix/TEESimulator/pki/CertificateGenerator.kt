@@ -2,16 +2,19 @@ package org.matrix.TEESimulator.pki
 
 import android.hardware.security.keymint.Algorithm
 import android.hardware.security.keymint.KeyPurpose
+import android.hardware.security.keymint.SecurityLevel
 import android.os.Build
 import android.util.Pair
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.cert.Certificate
+import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.RSAKeyGenParameterSpec
 import java.util.Date
 import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.BasicConstraints
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.cert.X509CertificateHolder
@@ -122,6 +125,18 @@ object CertificateGenerator {
                 return null
             }
 
+            // StrongBox keys generated straight off a TEE keybox yield a StrongBox-tier leaf whose
+            // chain carries only TEE-subject intermediates — the mismatch an attestation checker
+            // flags (DuckDetector: "StrongBox attestation chain had no intermediate certificate
+            // subject containing StrongBox"). When we root under the keybox ourselves (no caller
+            // attest key), synthesise a StrongBox-labelled intermediate CA signed by the keybox
+            // leaf, and issue the StrongBox leaf under it. The chain still roots through the keybox
+            // exactly like the TEE chain, but now carries a StrongBox intermediate. Mirrors the
+            // native path's build_strongbox_chain (native-certgen/src/certbuilder.rs).
+            if (attestKeyInfo == null && securityLevel == SecurityLevel.STRONGBOX) {
+                return buildStrongBoxChain(subjectKeyPair, keybox, params, uid, securityLevel)
+            }
+
             val (signingKey, issuer) =
                 attestKeyInfo?.let { it.first to it.second }
                     ?: (keybox.keyPair to getIssuerFromKeybox(keybox))
@@ -175,6 +190,106 @@ object CertificateGenerator {
 
     fun getIssuerFromKeybox(keybox: KeyBox) =
         X509CertificateHolder(keybox.certificates[0].encoded).subject
+
+    /** Subject of the synthetic StrongBox attestation-key intermediate. */
+    const val STRONGBOX_INTERMEDIATE_SUBJECT = "CN=Android Keystore Key StrongBox"
+
+    /**
+     * Builds a StrongBox certificate chain that carries a StrongBox-labelled intermediate CA.
+     *
+     * The chain is `[leaf, strongBoxIntermediate, keybox.certificates…]`: the leaf is issued by and
+     * signed with an ephemeral EC P-256 intermediate whose subject names StrongBox, and that
+     * intermediate is in turn issued by and signed with the keybox leaf key. The chain therefore
+     * still roots through the keybox exactly like the TEE chain, while presenting the StrongBox
+     * intermediate an attestation checker expects. Mirrors native-certgen `build_strongbox_chain`.
+     */
+    private fun buildStrongBoxChain(
+        subjectKeyPair: KeyPair,
+        keybox: KeyBox,
+        params: KeyMintAttestation,
+        uid: Int,
+        securityLevel: Int,
+    ): List<Certificate> {
+        val (intermediateCert, intermediateKeyPair) =
+            buildStrongBoxIntermediate(keybox, params.certificateNotBefore, null)
+        val intermediateSubject = X500Name(STRONGBOX_INTERMEDIATE_SUBJECT)
+
+        // Leaf is issued by, and signed with, the synthetic intermediate (EC P-256).
+        val leafCert =
+            buildCertificate(
+                subjectKeyPair,
+                intermediateKeyPair,
+                intermediateSubject,
+                params,
+                uid,
+                securityLevel,
+            )
+
+        return listOf(leafCert, intermediateCert) + keybox.certificates
+    }
+
+    /**
+     * Builds the synthetic StrongBox intermediate CA: an ephemeral EC P-256 key whose certificate is
+     * issued by and signed with the keybox leaf key, carrying a StrongBox-labelled subject.
+     *
+     * Returns the intermediate certificate and its key pair, so a caller can issue a leaf under it.
+     * Shared by the forge path ([buildStrongBoxChain]) and the patch path (AttestationPatcher), so
+     * both present an identical StrongBox-subject intermediate above the keybox.
+     *
+     * @param notBefore validity start for the intermediate; defaults to the epoch when null.
+     * @param notAfter validity end; defaults to the keybox leaf's own notAfter when null, so the
+     *   intermediate never expires before the key it signs.
+     */
+    fun buildStrongBoxIntermediate(
+        keybox: KeyBox,
+        notBefore: Date?,
+        notAfter: Date?,
+    ): kotlin.Pair<Certificate, KeyPair> {
+        // Ephemeral EC P-256 key for the synthetic StrongBox attestation-key intermediate.
+        val intermediateKeyPair =
+            KeyPairGenerator.getInstance("EC", BouncyCastleProvider.PROVIDER_NAME)
+                .apply { initialize(ECGenParameterSpec("secp256r1")) }
+                .generateKeyPair()
+
+        val effectiveNotBefore = notBefore ?: Date(0)
+        val effectiveNotAfter =
+            notAfter
+                ?: (keybox.certificates[0] as? X509Certificate)?.notAfter
+                ?: Date(UNDEFINED_NOT_AFTER)
+
+        val builder =
+            JcaX509v3CertificateBuilder(
+                getIssuerFromKeybox(keybox), // issued by the keybox leaf
+                BigInteger.valueOf(2),
+                effectiveNotBefore,
+                effectiveNotAfter,
+                X500Name(STRONGBOX_INTERMEDIATE_SUBJECT),
+                intermediateKeyPair.public,
+            )
+
+        // CA intermediate: basicConstraints cA=TRUE (critical) + keyUsage keyCertSign (critical).
+        builder.addExtension(Extension.basicConstraints, true, BasicConstraints(true))
+        builder.addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign))
+
+        // Signed by the keybox leaf key, so the signature algorithm follows the keybox key.
+        val signerAlgorithm =
+            when (keybox.keyPair.private.algorithm) {
+                "EC",
+                "ECDSA" -> "SHA256withECDSA"
+                "RSA" -> "SHA256withRSA"
+                else ->
+                    throw IllegalArgumentException(
+                        "Unsupported keybox signing key: ${keybox.keyPair.private.algorithm}"
+                    )
+            }
+        val contentSigner =
+            JcaContentSignerBuilder(signerAlgorithm)
+                .setProvider(BouncyCastleProvider.PROVIDER_NAME)
+                .build(keybox.keyPair.private)
+
+        val cert = JcaX509CertificateConverter().getCertificate(builder.build(contentSigner))
+        return kotlin.Pair(cert, intermediateKeyPair)
+    }
 
     private fun getKeyboxForAlgorithm(uid: Int, algorithm: Int): KeyBox {
         val keyboxFile = ConfigurationManager.getKeyboxFileForUid(uid)

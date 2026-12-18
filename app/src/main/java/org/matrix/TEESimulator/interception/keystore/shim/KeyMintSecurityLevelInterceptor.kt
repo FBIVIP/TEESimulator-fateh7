@@ -158,7 +158,11 @@ class KeyMintSecurityLevelInterceptor(
                 }
                 if (originalChain != null && originalChain.size > 1) {
                     val newChain =
-                        AttestationPatcher.patchCertificateChain(originalChain, callingUid)
+                        AttestationPatcher.patchCertificateChain(
+                            originalChain,
+                            callingUid,
+                            securityLevel = securityLevel,
+                        )
                     CertificateHelper.updateCertificateChain(metadata, newChain).getOrThrow()
                     metadata.authorizations =
                         InterceptorUtils.patchAuthorizations(metadata.authorizations, callingUid)
@@ -270,6 +274,7 @@ class KeyMintSecurityLevelInterceptor(
                     callingUid,
                     certNotBefore,
                     certNotAfter,
+                    securityLevel = securityLevel,
                 )
 
             val key = metadata.key ?: return TransactionResult.SkipTransaction
