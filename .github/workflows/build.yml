@@ -31,18 +31,13 @@ jobs:
             git clone --depth 1 https://github.com/JingMatrix/LSPlt app/src/main/cpp/external/LSPlt
           fi
 
-      - name: Ensure PlayIntegrityFork submodules are populated
+      - name: Verify PlayIntegrityFork prebuilt payload
         run: |
-          if [ ! -f pif/app/src/main/cpp/json/single_include/nlohmann/json.hpp ]; then
-            echo "nlohmann/json missing; cloning"
-            rm -rf pif/app/src/main/cpp/json
-            git clone --depth 1 https://github.com/nlohmann/json pif/app/src/main/cpp/json
-          fi
-          if [ ! -f pif/app/src/main/cpp/local_cxa_atexit_finalize_impl/atexit.cpp ]; then
-            echo "local_cxa_atexit_finalize_impl missing; cloning"
-            rm -rf pif/app/src/main/cpp/local_cxa_atexit_finalize_impl
-            git clone --depth 1 https://github.com/5ec1cff/local_cxa_atexit_finalize_impl pif/app/src/main/cpp/local_cxa_atexit_finalize_impl
-          fi
+          # The PIF payload ships as the OFFICIAL prebuilt v19 binaries, committed under
+          # prebuilt/pif/ and used unchanged. We no longer build PIF from source.
+          test -f prebuilt/pif/classes.dex || { echo "ERROR: prebuilt/pif/classes.dex missing"; exit 1; }
+          test -f prebuilt/pif/zygisk/arm64-v8a.so || { echo "ERROR: prebuilt/pif/zygisk/arm64-v8a.so missing"; exit 1; }
+          test -f prebuilt/pif/zygisk/armeabi-v7a.so || { echo "ERROR: prebuilt/pif/zygisk/armeabi-v7a.so missing"; exit 1; }
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -87,17 +82,6 @@ jobs:
           chmod +x ./gradlew
           ./gradlew zipRelease zipDebug -Porg.gradle.parallel=true -Porg.gradle.vfs.watch=true -Dorg.gradle.jvmargs=-Xmx2048m
 
-      - name: Build PlayIntegrityFork payload (zygisk + tee.dex)
-        run: |
-          cd pif
-          chmod +x ./gradlew
-          ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx2048m
-          echo "PIF module outputs:"
-          ls -la module/ || true
-          ls -la module/zygisk/ || true
-          test -f module/tee.dex || { echo "ERROR: pif tee.dex missing"; exit 1; }
-          test -d module/zygisk || { echo "ERROR: pif zygisk dir missing"; exit 1; }
-
       - name: Read version
         id: ver
         run: |
@@ -116,12 +100,15 @@ jobs:
             work="combine-${variant}"
             rm -rf "$work"; mkdir -p "$work"
             ( cd "$work" && unzip -qqo "../$src" )
-            # Inject the PIF build payload: injected dex + zygisk libraries.
-            cp -f pif/module/tee.dex "$work/tee.dex"
+            # Inject the OFFICIAL PIF v19 prebuilt payload (used unchanged):
+            #  - pif_classes.dex: laid at /data/adb/modules/playintegrityfix/classes.dex at install.
+            #  - zygisk/*.so: auto-loaded from this module's own zygisk/ dir.
+            cp -f prebuilt/pif/classes.dex "$work/pif_classes.dex"
             mkdir -p "$work/zygisk"
-            cp -f pif/module/zygisk/*.so "$work/zygisk/"
-            # Sanity: the merged customize.sh and PIF scripts must be present.
-            for f in customize.sh service.sh pif-service.sh post-fs-data.sh common_func.sh tee.dex; do
+            cp -f prebuilt/pif/zygisk/*.so "$work/zygisk/"
+            # Sanity: the merged customize.sh, PIF scripts and payload must be present.
+            for f in customize.sh service.sh pif-service.sh post-fs-data.sh common_func.sh \
+                     pif_classes.dex zygisk/arm64-v8a.so zygisk/armeabi-v7a.so; do
               test -e "$work/$f" || { echo "ERROR: $f missing from combined ${variant}"; exit 1; }
             done
             ( cd "$work" && zip -qr9 "../out-combined/integritynex-${VER}-${variant}.zip" . )

@@ -125,30 +125,30 @@ if [ ! -f "$CONFIG_DIR/hbk" ]; then
 fi
 
 # ============================================================================
-# PlayIntegrityFork payload (integritynex merge)
+# PlayIntegrityFork payload (integritynex merge, OFFICIAL prebuilt v19)
 # ----------------------------------------------------------------------------
-# The combined module also ships PIF's Zygisk device-spoofing payload. These
-# files are extracted explicitly because SKIPUNZIP=1 is set above. The Zygisk
-# libraries under zygisk/ are auto-loaded by the root manager; the companion
-# reads tee.dex from the module dir and custom.pif.prop from the Cayan path.
+# We ship the official PlayIntegrityFork v19 prebuilt binaries UNCHANGED. Their
+# compiled Zygisk library has the path /data/adb/modules/playintegrityfix/
+# hardcoded for its dex and config and that cannot be changed inside a prebuilt
+# .so. To keep the addon original AND keep custom.pif.prop living in the Cayan
+# store, we lay the official classes.dex at the native path the .so reads, and
+# symlink the native custom.pif.prop/json onto the Cayan files autopif writes.
+# The Zygisk libraries themselves load from THIS module's own zygisk/ dir.
 # ============================================================================
 ui_print ""
-ui_print "- Installing PlayIntegrityFork payload"
+ui_print "- Installing PlayIntegrityFork payload (official v19)"
 
 PIF_CAYAN_DIR=/data/vendor_de/999/fpdata/Cayan
+PIF_NATIVE_DIR=/data/adb/modules/playintegrityfix
 
-# PIF helper scripts and assets
+# PIF helper scripts and assets (run from THIS module dir via $MODPATH)
 for file in common_func.sh common_setup.sh post-fs-data.sh pif-service.sh \
             autopif4.sh migrate.sh killpi.sh app_replace_list.txt example.pif.prop; do
   unzip -qqjo "$ZIPFILE" "$file" -d "$MODPATH" 2>/dev/null
   [ -f "$MODPATH/$file" ] && ui_print "- Extracted $file"
 done
 
-# Injected dex (renamed from classes.dex to tee.dex to avoid the RS classes.dex clash)
-install_file "tee.dex" "$MODPATH"
-
-# Zygisk libraries (keep the zygisk/ path; do NOT junk it). Both arches ship so
-# zygote64 and zygote32 are both covered on a 64-bit device.
+# Official Zygisk libraries -> auto-loaded from this module's own zygisk/ dir.
 unzip -qqo "$ZIPFILE" "zygisk/*" -d "$MODPATH" 2>/dev/null
 if [ -d "$MODPATH/zygisk" ]; then
   ui_print "- Extracted Zygisk libraries"
@@ -156,16 +156,29 @@ else
   ui_print "! Zygisk libraries missing; device spoofing will be inactive"
 fi
 
-# Restore a user's existing custom.pif.prop/json from the Cayan store or a prior module install.
+# Official injected dex: keep a master copy in the module, then lay it at the
+# native path the prebuilt .so reads (companion runs as root, reads it directly).
+install_file "pif_classes.dex" "$MODPATH"
+mkdir -p "$PIF_NATIVE_DIR"
+cp -f "$MODPATH/pif_classes.dex" "$PIF_NATIVE_DIR/classes.dex"
+chmod 644 "$PIF_NATIVE_DIR/classes.dex"
+ui_print "- Laid official classes.dex at $PIF_NATIVE_DIR"
+
+# Cayan is the single source of truth for the fingerprint. Migrate any prior
+# config into Cayan, then symlink the native paths (which the prebuilt .so reads)
+# onto Cayan so custom.pif.prop physically stays in the Cayan store.
 mkdir -p "$PIF_CAYAN_DIR"
 for FILE in custom.pif.prop custom.pif.json; do
-  if [ -f "$PIF_CAYAN_DIR/$FILE" ]; then
-    ui_print "- Keeping existing $FILE"
-  elif [ -f "/data/adb/modules/integritynex/$FILE" ]; then
+  if [ ! -e "$PIF_CAYAN_DIR/$FILE" ] && [ -f "$PIF_NATIVE_DIR/$FILE" ] && [ ! -L "$PIF_NATIVE_DIR/$FILE" ]; then
     ui_print "- Migrating $FILE to Cayan store"
-    cp -af "/data/adb/modules/integritynex/$FILE" "$PIF_CAYAN_DIR/$FILE"
+    cp -af "$PIF_NATIVE_DIR/$FILE" "$PIF_CAYAN_DIR/$FILE"
   fi
 done
+for FILE in custom.pif.prop custom.pif.json; do
+  rm -f "$PIF_NATIVE_DIR/$FILE"
+  ln -sf "$PIF_CAYAN_DIR/$FILE" "$PIF_NATIVE_DIR/$FILE"
+done
+ui_print "- Bridged custom.pif.prop/json -> Cayan store"
 
 # Run PIF common install/boot tasks (conflicting-module cleanup, ROM-app hiding) when Zygisk
 # components are present.
