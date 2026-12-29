@@ -3,17 +3,14 @@ MODPATH="${0%/*}"
 
 # --- integritynex bridge: keep the official PIF prebuilt reachable at its native path ---
 # The official prebuilt Zygisk .so has /data/adb/modules/playintegrityfix/ hardcoded. Re-lay the
-# dex there each boot and (re)point custom.pif.prop/json at the Cayan store, which is the single
-# source of truth autopif writes to. Idempotent; survives a manager pruning the native dir.
+# dex there each boot so it survives a manager pruning the native dir. The fingerprint
+# (custom.pif.prop/json) lives at this same native path, written by autopif. Idempotent.
 PIF_NATIVE_DIR=/data/adb/modules/playintegrityfix
-PIF_CAYAN_DIR=/data/vendor_de/999/fpdata/Cayan
-mkdir -p "$PIF_NATIVE_DIR" "$PIF_CAYAN_DIR"
+mkdir -p "$PIF_NATIVE_DIR"
 [ -f "$MODPATH/pif_classes.dex" ] && cp -f "$MODPATH/pif_classes.dex" "$PIF_NATIVE_DIR/classes.dex"
+# Drop any stale Cayan symlink from an older build so autopif's real file is used.
 for FILE in custom.pif.prop custom.pif.json; do
-    if [ ! -L "$PIF_NATIVE_DIR/$FILE" ]; then
-        rm -f "$PIF_NATIVE_DIR/$FILE"
-        ln -sf "$PIF_CAYAN_DIR/$FILE" "$PIF_NATIVE_DIR/$FILE"
-    fi
+    [ -L "$PIF_NATIVE_DIR/$FILE" ] && rm -f "$PIF_NATIVE_DIR/$FILE"
 done
 
 if [ -d "$MODPATH/zygisk" ]; then

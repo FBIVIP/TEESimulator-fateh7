@@ -28,10 +28,11 @@ confirm() {
 # IntegrityNex action menu
 # ----------------------------------------------------------------------------
 # One action button serves two merged modules. The primary tap runs PIF's
-# autopif, which fetches a fresh Pixel Beta fingerprint and writes it to the
-# Cayan store the Zygisk companion reads from — this is what makes DEVICE
-# integrity pass, and it must be run once after install (and again whenever the
-# fingerprint expires). The secondary choice drops into RS maintenance.
+# autopif, which fetches a fresh Pixel Beta fingerprint and writes it to PIF's
+# native path (/data/adb/modules/playintegrityfix/) the Zygisk companion reads
+# from — this is what makes DEVICE integrity pass, and it must be run once after
+# install (and again whenever the fingerprint expires). The secondary choice
+# drops into RS maintenance.
 # ============================================================================
 echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  🧩  IntegrityNex"

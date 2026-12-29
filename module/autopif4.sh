@@ -259,8 +259,9 @@ if [ "$DIR" = /data/adb/modules/integritynex/autopif4 ]; then
   done;
   item "Installing new prop ...";
   cp -fv $NEWNAME ..;
-  mkdir -p /data/vendor_de/999/fpdata/Cayan;
-  cp -fv $NEWNAME /data/vendor_de/999/fpdata/Cayan/;
+  # Write the fingerprint to PIF's original native path, where the prebuilt .so reads it.
+  mkdir -p /data/adb/modules/playintegrityfix;
+  cp -fv $NEWNAME /data/adb/modules/playintegrityfix/;
   TS_DIR=/data/misc/the_next_xx;
   if [ -d /data/adb/teesim -o -d /data/adb/omk ]; then
     warn "TEESimulator v4.x/Oh My KeyMint must be configured manually, ensure patch levels match ro.build.version.security_patch value";

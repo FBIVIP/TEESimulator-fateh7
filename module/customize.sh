@@ -130,15 +130,13 @@ fi
 # We ship the official PlayIntegrityFork v19 prebuilt binaries UNCHANGED. Their
 # compiled Zygisk library has the path /data/adb/modules/playintegrityfix/
 # hardcoded for its dex and config and that cannot be changed inside a prebuilt
-# .so. To keep the addon original AND keep custom.pif.prop living in the Cayan
-# store, we lay the official classes.dex at the native path the .so reads, and
-# symlink the native custom.pif.prop/json onto the Cayan files autopif writes.
+# .so. We lay the official classes.dex at that native path; autopif writes
+# custom.pif.prop/json to that same native path and the .so reads it from there.
 # The Zygisk libraries themselves load from THIS module's own zygisk/ dir.
 # ============================================================================
 ui_print ""
 ui_print "- Installing PlayIntegrityFork payload (official v19)"
 
-PIF_CAYAN_DIR=/data/vendor_de/999/fpdata/Cayan
 PIF_NATIVE_DIR=/data/adb/modules/playintegrityfix
 
 # PIF helper scripts and assets (run from THIS module dir via $MODPATH)
@@ -164,21 +162,12 @@ cp -f "$MODPATH/pif_classes.dex" "$PIF_NATIVE_DIR/classes.dex"
 chmod 644 "$PIF_NATIVE_DIR/classes.dex"
 ui_print "- Laid official classes.dex at $PIF_NATIVE_DIR"
 
-# Cayan is the single source of truth for the fingerprint. Migrate any prior
-# config into Cayan, then symlink the native paths (which the prebuilt .so reads)
-# onto Cayan so custom.pif.prop physically stays in the Cayan store.
-mkdir -p "$PIF_CAYAN_DIR"
+# The fingerprint lives at PIF's original native path: autopif writes it there
+# and the prebuilt .so reads it from there. If an older build left a Cayan
+# symlink here, drop it so autopif writes a real file at the native path.
 for FILE in custom.pif.prop custom.pif.json; do
-  if [ ! -e "$PIF_CAYAN_DIR/$FILE" ] && [ -f "$PIF_NATIVE_DIR/$FILE" ] && [ ! -L "$PIF_NATIVE_DIR/$FILE" ]; then
-    ui_print "- Migrating $FILE to Cayan store"
-    cp -af "$PIF_NATIVE_DIR/$FILE" "$PIF_CAYAN_DIR/$FILE"
-  fi
+  [ -L "$PIF_NATIVE_DIR/$FILE" ] && rm -f "$PIF_NATIVE_DIR/$FILE"
 done
-for FILE in custom.pif.prop custom.pif.json; do
-  rm -f "$PIF_NATIVE_DIR/$FILE"
-  ln -sf "$PIF_CAYAN_DIR/$FILE" "$PIF_NATIVE_DIR/$FILE"
-done
-ui_print "- Bridged custom.pif.prop/json -> Cayan store"
 
 # Run PIF common install/boot tasks (conflicting-module cleanup, ROM-app hiding) when Zygisk
 # components are present.
