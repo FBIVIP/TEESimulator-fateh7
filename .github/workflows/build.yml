@@ -16,6 +16,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +119,29 @@ jobs:
           build_combined Release
           build_combined Debug
           ls -la out-combined
+
+      - name: Publish integrityfateh7 prerelease (clean download link)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # Rolling prerelease with a STABLE tag and STABLE asset names, so the download
+          # link never changes between builds. Served from release-assets.githubusercontent.com.
+          TAG="integrityfateh7-latest"
+          rel=$(ls out-combined/integrityfateh7-*-Release.zip 2>/dev/null | head -1)
+          dbg=$(ls out-combined/integrityfateh7-*-Debug.zip 2>/dev/null | head -1)
+          [ -n "$rel" ] || { echo "No combined Release zip to publish"; exit 1; }
+          cp -f "$rel" "out-combined/integrityfateh7-Release.zip"
+          [ -n "$dbg" ] && cp -f "$dbg" "out-combined/integrityfateh7-Debug.zip"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" \
+            --title "integrityfateh7 (latest)" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --notes "Combined TEESimulator-RS + PlayIntegrityFork v19 module. Rolling build from branch ${GITHUB_REF_NAME}. After flashing: open the module's Action button, pick Vol-Up to run autopif (needs internet), then force-stop Google Play Services." \
+            "out-combined/integrityfateh7-Release.zip" \
+            $([ -n "$dbg" ] && echo "out-combined/integrityfateh7-Debug.zip")
+          echo "Published prerelease $TAG"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: List build artifacts
         run: |
