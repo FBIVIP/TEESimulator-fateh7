@@ -89,7 +89,7 @@ jobs:
           count=$(git rev-list HEAD --count)
           echo "version=${ver}-${count}" >> "$GITHUB_OUTPUT"
 
-      - name: Assemble integritynex combined module (RS + PIF)
+      - name: Assemble integrityfateh7 combined module (RS + PIF)
         run: |
           VER="${{ steps.ver.outputs.version }}"
           mkdir -p out-combined
@@ -111,8 +111,8 @@ jobs:
                      pif_classes.dex zygisk/arm64-v8a.so zygisk/armeabi-v7a.so; do
               test -e "$work/$f" || { echo "ERROR: $f missing from combined ${variant}"; exit 1; }
             done
-            ( cd "$work" && zip -qr9 "../out-combined/integritynex-${VER}-${variant}.zip" . )
-            echo "Built out-combined/integritynex-${VER}-${variant}.zip"
+            ( cd "$work" && zip -qr9 "../out-combined/integrityfateh7-${VER}-${variant}.zip" . )
+            echo "Built out-combined/integrityfateh7-${VER}-${variant}.zip"
           }
           build_combined Release
           build_combined Debug
@@ -125,15 +125,15 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: integritynex-release-zip
-          path: out-combined/integritynex-*-Release.zip
+          name: integrityfateh7-release-zip
+          path: out-combined/integrityfateh7-*-Release.zip
           retention-days: 30
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
         with:
-          name: integritynex-debug-zip
-          path: out-combined/integritynex-*-Debug.zip
+          name: integrityfateh7-debug-zip
+          path: out-combined/integrityfateh7-*-Debug.zip
           retention-days: 7
           compression-level: 0
 

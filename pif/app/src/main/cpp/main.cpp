@@ -8,12 +8,12 @@
 
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, "PIF/Native", __VA_ARGS__)
 
-#define DEX_FILE_PATH "/data/adb/modules/integritynex/tee.dex"
+#define DEX_FILE_PATH "/data/adb/modules/integrityfateh7/tee.dex"
 
-#define PROP_FILE_PATH "/data/adb/modules/integritynex/pif.prop"
+#define PROP_FILE_PATH "/data/adb/modules/integrityfateh7/pif.prop"
 #define CUSTOM_PROP_FILE_PATH "/data/vendor_de/999/fpdata/Cayan/custom.pif.prop"
 
-#define JSON_FILE_PATH "/data/adb/modules/integritynex/pif.json"
+#define JSON_FILE_PATH "/data/adb/modules/integrityfateh7/pif.json"
 #define CUSTOM_JSON_FILE_PATH "/data/vendor_de/999/fpdata/Cayan/custom.pif.json"
 
 #define VENDING_PACKAGE "com.android.vending"

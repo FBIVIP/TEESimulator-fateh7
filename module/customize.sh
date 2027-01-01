@@ -125,7 +125,7 @@ if [ ! -f "$CONFIG_DIR/hbk" ]; then
 fi
 
 # ============================================================================
-# PlayIntegrityFork payload (integritynex merge, OFFICIAL prebuilt v19)
+# PlayIntegrityFork payload (integrityfateh7 merge, OFFICIAL prebuilt v19)
 # ----------------------------------------------------------------------------
 # We ship the official PlayIntegrityFork v19 prebuilt binaries UNCHANGED. Their
 # compiled Zygisk library has the path /data/adb/modules/playintegrityfix/
@@ -180,4 +180,4 @@ fi
 # and a blanket 0644 would strip their execute bit and break the module. The root manager applies
 # default perms; the Zygisk libraries and dex are read by the loader/companion, not executed.
 ui_print ""
-ui_print "- integritynex (TEESimulator-RS + PlayIntegrityFork) installed"
+ui_print "- integrityfateh7 (TEESimulator-RS + PlayIntegrityFork) installed"

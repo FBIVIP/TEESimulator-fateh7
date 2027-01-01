@@ -1,7 +1,7 @@
 MODPATH="${0%/*}"
 . $MODPATH/common_func.sh
 
-# --- integritynex bridge: keep the official PIF prebuilt reachable at its native path ---
+# --- integrityfateh7 bridge: keep the official PIF prebuilt reachable at its native path ---
 # The official prebuilt Zygisk .so has /data/adb/modules/playintegrityfix/ hardcoded. Re-lay the
 # dex there each boot so it survives a manager pruning the native dir. The fingerprint
 # (custom.pif.prop/json) lives at this same native path, written by autopif. Idempotent.

@@ -69,7 +69,7 @@ if ! echo "A\nB" | grep -m1 -A1 "A" | grep -q "B"; then
   fi;
 fi;
 
-if [ "$DIR" = /data/adb/modules/integritynex ]; then
+if [ "$DIR" = /data/adb/modules/integrityfateh7 ]; then
   DIR=$DIR/autopif4;
   mkdir -p $DIR;
 fi;
@@ -200,11 +200,11 @@ SECURITY_PATCH=$SECURITY_PATCH
 DEVICE_INITIAL_SDK_INT=$DEVICE_INITIAL_SDK_INT
 EOF
 
-for MIGRATE in migrate.sh /data/adb/modules/integritynex/migrate.sh; do
+for MIGRATE in migrate.sh /data/adb/modules/integrityfateh7/migrate.sh; do
   [ -f "$MIGRATE" ] && break; 
 done;
 if [ -f "$MIGRATE" ]; then
-  for OLDPIF in /data/adb/modules/integritynex/custom.pif.prop /data/adb/modules/integritynex/custom.pif.json; do
+  for OLDPIF in /data/adb/modules/integrityfateh7/custom.pif.prop /data/adb/modules/integrityfateh7/custom.pif.json; do
     [ -f "$OLDPIF" ] && break;
   done;
   if [ -f "$OLDPIF" ]; then
@@ -245,8 +245,8 @@ if [ -f "$MIGRATE" ]; then
   cat custom.pif.prop;
 fi;
 
-if [ "$DIR" = /data/adb/modules/integritynex/autopif4 ]; then
-  if [ -f /data/adb/modules/integritynex/migrate.sh ]; then
+if [ "$DIR" = /data/adb/modules/integrityfateh7/autopif4 ]; then
+  if [ -f /data/adb/modules/integrityfateh7/migrate.sh ]; then
     NEWNAME="custom.pif.prop";
   else
     NEWNAME="pif.prop";
@@ -268,7 +268,7 @@ if [ "$DIR" = /data/adb/modules/integritynex/autopif4 ]; then
   elif [ -d "$TS_DIR" ]; then
     TS_SECPAT=$TS_DIR/security_patch.txt;
     touch $TS_SECPAT;
-    if [ -f /data/adb/modules/integritynex/libTEESimulator.so -o -f /data/adb/modules/integritynex/libTrickyStoreOSS.so ]; then
+    if [ -f /data/adb/modules/integrityfateh7/libTEESimulator.so -o -f /data/adb/modules/integrityfateh7/libTrickyStoreOSS.so ]; then
       item "Updating TEESimulator/Tricky Store OSS security_patch.txt ...";
       if [ ! -s "$TS_SECPAT" ]; then
         cat <<EOF > $TS_SECPAT;
@@ -293,8 +293,8 @@ EOF
     sed -i '$a\' $TS_SECPAT;
     cat $TS_SECPAT;
   fi;
-  if [ -f /data/adb/modules/integritynex/killpi.sh ]; then
+  if [ -f /data/adb/modules/integrityfateh7/killpi.sh ]; then
     item "Killing any running GMS DroidGuard/Play Store processes ...";
-    sh /data/adb/modules/integritynex/killpi.sh 2>&1 || true;
+    sh /data/adb/modules/integrityfateh7/killpi.sh 2>&1 || true;
   fi;
 fi;
